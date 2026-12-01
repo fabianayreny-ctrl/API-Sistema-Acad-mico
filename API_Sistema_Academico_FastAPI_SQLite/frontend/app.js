@@ -1,4 +1,4 @@
-﻿// Sistema Academico frontend (vanilla JS, sin dependencias).
+// Sistema Academico frontend (vanilla JS, sin dependencias).
 // Como este archivo se sirve desde la misma API (FastAPI + StaticFiles),
 // las rutas son relativas: no hay problema de CORS.
 
@@ -378,10 +378,12 @@ function renderizarTablaEstudiantes(estudiantes) {
     textoSinResultados.classList.remove("oculto");
     return;
   }
+
   textoSinResultados.classList.add("oculto");
 
-  estudiantes.forEach((estudiante) => {
+  estudiantes.forEach(estudiante => {
     const fila = document.createElement("tr");
+
     fila.innerHTML = `
       <td>${estudiante.cuenta}</td>
       <td>${estudiante.nombres} ${estudiante.apellidos}</td>
@@ -391,14 +393,22 @@ function renderizarTablaEstudiantes(estudiantes) {
       <td class="acciones-fila">
         <button type="button" class="boton-icono" data-accion="editar">Editar</button>
         <button type="button" class="boton-icono peligro" data-accion="eliminar">Eliminar</button>
+        <button type="button" class="boton-icono boton-ver-asignaturas">Ver asignaturas</button>
       </td>
     `;
+
     fila.querySelector('[data-accion="editar"]').addEventListener("click", () =>
       editarEstudiante(estudiante)
     );
+
     fila.querySelector('[data-accion="eliminar"]').addEventListener("click", () =>
       eliminarEstudiante(estudiante)
     );
+
+    fila.querySelector(".boton-ver-asignaturas").addEventListener("click", () =>
+      abrirAsignaturasEstudiante(estudiante)
+    );
+
     cuerpoTablaEstudiantes.appendChild(fila);
   });
 }
@@ -570,7 +580,16 @@ function renderizarTablaDocentes(docentes) {
     botonEliminar.textContent = "Eliminar";
     botonEliminar.addEventListener("click", () => eliminarDocente(docente));
 
-    celdaAcciones.append(botonEditar, botonEliminar);
+   const botonAsignaturas = document.createElement("button");
+botonAsignaturas.type = "button";
+botonAsignaturas.className = "boton-icono boton-ver-asignaturas";
+botonAsignaturas.textContent = "Ver asignaturas";
+
+botonAsignaturas.addEventListener("click", () =>
+  abrirAsignaturasDocente(docente)
+);
+
+celdaAcciones.append(botonEditar, botonEliminar, botonAsignaturas);
     fila.appendChild(celdaAcciones);
     cuerpoTablaDocentes.appendChild(fila);
   });
@@ -1646,3 +1665,414 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 });
 
+// =====================================================
+// VENTANA FLOTANTE DE ASIGNATURAS
+// =====================================================
+
+function prepararVentanaAsignaturas() {
+  let modal = document.getElementById("modal-asignaturas-registro");
+
+  if (modal) return modal;
+
+  const estilos = document.createElement("style");
+  estilos.textContent = `
+    #modal-asignaturas-registro {
+      position: fixed;
+      inset: 0;
+      z-index: 99999;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(15, 30, 50, .60);
+      backdrop-filter: blur(4px);
+    }
+
+    #modal-asignaturas-registro.abierto {
+      display: flex;
+    }
+
+    .modal-asig-panel {
+      width: min(850px, 100%);
+      max-height: 85vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      background: #fff;
+      border-radius: 17px;
+      box-shadow: 0 20px 60px rgba(0,0,0,.25);
+      animation: aparecerModal .2s ease;
+    }
+
+    @keyframes aparecerModal {
+      from {
+        opacity: 0;
+        transform: translateY(15px) scale(.98);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    .modal-asig-cabecera {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 22px 25px;
+      background: #f0f5fb;
+      border-bottom: 1px solid #e2e8f0;
+    }
+
+    .modal-asig-titulo {
+      margin: 0;
+      color: #1a365d;
+      font-size: 21px;
+    }
+
+    .modal-asig-subtitulo {
+      margin: 6px 0 0;
+      color: #64748b;
+      font-size: 13px;
+    }
+
+    .modal-asig-cerrar {
+      width: 36px;
+      height: 36px;
+      border: none;
+      border-radius: 9px;
+      background: white;
+      color: #1a365d;
+      font-size: 24px;
+      cursor: pointer;
+    }
+
+    .modal-asig-contenido {
+      padding: 22px 25px;
+      overflow-y: auto;
+    }
+
+    .modal-asig-resumen {
+      margin-bottom: 15px;
+      color: #1a365d;
+      font-weight: 700;
+      font-size: 13px;
+    }
+
+    .modal-asig-contenedor-tabla {
+      width: 100%;
+      overflow-x: auto;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+    }
+
+    #modal-asignaturas-registro table {
+      width: 100%;
+      min-width: 580px;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    #modal-asignaturas-registro th {
+      padding: 13px;
+      background: #eaf2fb;
+      color: #1a365d;
+      text-align: left;
+    }
+
+    #modal-asignaturas-registro td {
+      padding: 13px;
+      border-top: 1px solid #edf1f5;
+      color: #334155;
+    }
+
+    #modal-asignaturas-registro tbody tr:hover {
+      background: #f7faff;
+    }
+
+    .modal-asig-vacio {
+      padding: 30px;
+      text-align: center;
+      color: #64748b;
+      background: #f8fafc;
+      border: 1px dashed #cbd5e1;
+      border-radius: 10px;
+    }
+
+    .modal-asig-pie {
+      display: flex;
+      justify-content: flex-end;
+      padding-top: 20px;
+    }
+
+    .modal-asig-pie button {
+      padding: 10px 22px;
+      border: none;
+      border-radius: 9px;
+      background: #1a365d;
+      color: white;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .modal-asig-pie button:hover {
+      background: #244a78;
+    }
+
+    .boton-ver-asignaturas {
+      background: #f0f6fc;
+      border-color: #c7d8ec;
+      color: #1a365d;
+    }
+
+    .boton-ver-asignaturas:hover {
+      background: #e1edf9;
+    }
+
+    @media(max-width: 600px) {
+      .modal-asig-panel {
+        max-height: 90vh;
+      }
+
+      .modal-asig-cabecera,
+      .modal-asig-contenido {
+        padding: 16px;
+      }
+    }
+  `;
+
+  document.head.appendChild(estilos);
+
+  modal = document.createElement("div");
+  modal.id = "modal-asignaturas-registro";
+
+  modal.innerHTML = `
+    <section class="modal-asig-panel" role="dialog" aria-modal="true">
+      <header class="modal-asig-cabecera">
+        <div>
+          <h2 class="modal-asig-titulo" id="modal-asig-titulo"></h2>
+          <p class="modal-asig-subtitulo" id="modal-asig-subtitulo"></p>
+        </div>
+
+        <button type="button" class="modal-asig-cerrar">&times;</button>
+      </header>
+
+      <div class="modal-asig-contenido">
+        <div class="modal-asig-resumen" id="modal-asig-resumen"></div>
+        <div id="modal-asig-cuerpo"></div>
+
+        <div class="modal-asig-pie">
+          <button type="button" id="modal-asig-boton-cerrar">Cerrar</button>
+        </div>
+      </div>
+    </section>
+  `;
+
+  document.body.appendChild(modal);
+
+  function cerrarModal() {
+    modal.classList.remove("abierto");
+    document.body.style.overflow = "";
+  }
+
+  modal.querySelector(".modal-asig-cerrar")
+    .addEventListener("click", cerrarModal);
+
+  modal.querySelector("#modal-asig-boton-cerrar")
+    .addEventListener("click", cerrarModal);
+
+  modal.addEventListener("click", evento => {
+    if (evento.target === modal) cerrarModal();
+  });
+
+  document.addEventListener("keydown", evento => {
+    if (evento.key === "Escape") cerrarModal();
+  });
+
+  return modal;
+}
+
+
+function mostrarContenidoModalAsignaturas(
+  titulo,
+  subtitulo,
+  columnas,
+  filas,
+  textoVacio
+) {
+  const modal = prepararVentanaAsignaturas();
+
+  modal.querySelector("#modal-asig-titulo").textContent = titulo;
+  modal.querySelector("#modal-asig-subtitulo").textContent = subtitulo;
+
+  modal.querySelector("#modal-asig-resumen").textContent =
+    `${filas.length} ${filas.length === 1 ? "registro encontrado" : "registros encontrados"}`;
+
+  const cuerpo = modal.querySelector("#modal-asig-cuerpo");
+  cuerpo.replaceChildren();
+
+  if (filas.length === 0) {
+    const vacio = document.createElement("div");
+    vacio.className = "modal-asig-vacio";
+    vacio.textContent = textoVacio;
+    cuerpo.appendChild(vacio);
+  } else {
+    const contenedor = document.createElement("div");
+    contenedor.className = "modal-asig-contenedor-tabla";
+
+    const tabla = document.createElement("table");
+    const thead = document.createElement("thead");
+    const encabezado = document.createElement("tr");
+
+    columnas.forEach(columna => {
+      const th = document.createElement("th");
+      th.textContent = columna;
+      encabezado.appendChild(th);
+    });
+
+    thead.appendChild(encabezado);
+    tabla.appendChild(thead);
+
+    const tbody = document.createElement("tbody");
+
+    filas.forEach(fila => {
+      const tr = document.createElement("tr");
+
+      fila.forEach(valor => {
+        const td = document.createElement("td");
+        td.textContent = valor == null || valor === "" ? "—" : String(valor);
+        tr.appendChild(td);
+      });
+
+      tbody.appendChild(tr);
+    });
+
+    tabla.appendChild(tbody);
+    contenedor.appendChild(tabla);
+    cuerpo.appendChild(contenedor);
+  }
+
+  modal.classList.add("abierto");
+  document.body.style.overflow = "hidden";
+}
+
+
+// =====================================================
+// ASIGNATURAS DEL ESTUDIANTE
+// =====================================================
+
+async function abrirAsignaturasEstudiante(estudiante) {
+  const nombre = `${estudiante.nombres || ""} ${estudiante.apellidos || ""}`;
+
+  mostrarContenidoModalAsignaturas(
+    "Asignaturas del estudiante",
+    `${nombre} · Cuenta: ${estudiante.cuenta || "—"}`,
+    ["Asignatura", "Sección", "Período", "Fecha de matrícula", "Estado"],
+    [],
+    "Cargando asignaturas..."
+  );
+
+  try {
+    const respuesta = await apiFetch(`${URL_BASE_API}/matriculas`);
+
+    if (!respuesta.ok) {
+      throw new Error(`Error al consultar matrículas: ${respuesta.status}`);
+    }
+
+    const matriculas = await respuesta.json();
+
+    const cuentaBuscada = String(estudiante.cuenta || "")
+      .trim()
+      .toLowerCase();
+
+    const registros = matriculas
+      .filter(m =>
+        String(m.estudiante_cuenta || "").trim().toLowerCase() === cuentaBuscada
+      )
+      .map(m => [
+        m.asignatura_nombre,
+        m.seccion_codigo,
+        m.periodo_nombre,
+        m.fecha_matricula,
+        m.estado
+      ]);
+
+    mostrarContenidoModalAsignaturas(
+      "Asignaturas del estudiante",
+      `${nombre} · Cuenta: ${estudiante.cuenta || "—"}`,
+      ["Asignatura", "Sección", "Período", "Fecha de matrícula", "Estado"],
+      registros,
+      "Este estudiante todavía no tiene asignaturas matriculadas."
+    );
+
+  } catch (error) {
+    mostrarContenidoModalAsignaturas(
+      "Asignaturas del estudiante",
+      nombre,
+      ["Información"],
+      [[error.message]],
+      "No se pudo cargar la información."
+    );
+  }
+}
+
+
+// =====================================================
+// ASIGNATURAS DEL DOCENTE
+// =====================================================
+
+async function abrirAsignaturasDocente(docente) {
+  const nombre = `${docente.nombres || ""} ${docente.apellidos || ""}`.trim();
+
+  mostrarContenidoModalAsignaturas(
+    "Asignaturas asignadas al docente",
+    `${nombre} · Código: ${docente.numero_empleado || "—"}`,
+    ["Asignatura", "Sección", "Período", "Días", "Horario", "Estado"],
+    [],
+    "Cargando asignaturas..."
+  );
+
+  try {
+    const respuesta = await apiFetch(`${URL_BASE_API}/secciones`);
+
+    if (!respuesta.ok) {
+      throw new Error(`Error al consultar secciones: ${respuesta.status}`);
+    }
+
+    const secciones = await respuesta.json();
+
+    const normalizar = valor =>
+      String(valor || "")
+        .trim()
+        .replace(/\s+/g, " ")
+        .toLowerCase();
+
+    const registros = secciones
+      .filter(s => normalizar(s.docente_nombre) === normalizar(nombre))
+      .map(s => [
+        s.asignatura_nombre,
+        s.codigo,
+        s.periodo_nombre,
+        s.dias,
+        `${s.hora_inicio || ""} - ${s.hora_fin || ""}`,
+        s.estado
+      ]);
+
+    mostrarContenidoModalAsignaturas(
+      "Asignaturas asignadas al docente",
+      `${nombre} · Código: ${docente.numero_empleado || "—"}`,
+      ["Asignatura", "Sección", "Período", "Días", "Horario", "Estado"],
+      registros,
+      "Este docente todavía no tiene secciones asignadas."
+    );
+
+  } catch (error) {
+    mostrarContenidoModalAsignaturas(
+      "Asignaturas asignadas al docente",
+      nombre,
+      ["Información"],
+      [[error.message]],
+      "No se pudo cargar la información."
+    );
+  }
+}
