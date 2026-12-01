@@ -126,6 +126,17 @@ function mostrarDashboard() {
   const nombre = usuarioActual?.nombre_completo ?? "Usuario";
   const rol = usuarioActual?.rol;
   const esAdmin = rol === "ADMIN";
+  // Carreras: únicamente visible para ADMIN
+const botonCarreras = document.querySelector('[data-modulo="carreras"]');
+const moduloCarreras = document.getElementById("modulo-carreras");
+
+if (botonCarreras) {
+    botonCarreras.classList.toggle("oculto", !esAdmin);
+}
+
+if (moduloCarreras) {
+    moduloCarreras.classList.add("oculto");
+}
   // Ocultar opciones del menú según rol
   document.querySelectorAll('[data-modulo="estudiantes"], [data-modulo="docentes"]').forEach((boton) => {
     boton.classList.toggle("oculto", !esAdmin);
@@ -1323,7 +1334,7 @@ function mostrarModuloCompleto(nombre) {
   if (nombre === "matriculas") cargarTablaGenerica("matriculas");
   if (nombre === "secciones") cargarTablaGenerica("secciones");
   if (nombre === "periodos") cargarTablaGenerica("periodos");
-  if (nombre === "carreras") cargarTablaGenerica("carreras");
+  if (esAdmin) { cargarTablaGenerica("carreras");}
   if (nombre === "aulas") cargarTablaGenerica("aulas");
   if (nombre === "calificaciones") cargarCalificaciones();
   if (nombre === "mi-academico") cargarMiHistorial();
